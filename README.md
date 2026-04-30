@@ -42,6 +42,13 @@ def deps do
 end
 ```
 
+**Note:** On first start, the Litestream binary is downloaded and written to `priv/litestream/`
+inside your application. This path should be added to your `.gitignore` to avoid accidentally
+committing a platform-specific binary that may be incompatible with your deployment target:
+```
+/priv/litestream/
+```
+
 Documentation can be found at [hexdocs.pm/litestream](https://hexdocs.pm/litestream).
 
 ## Supporting Litestream
@@ -71,7 +78,7 @@ Checkout my [GitHub Sponsorship page](https://github.com/sponsors/akoutmos) if y
 
 ## Setting Up Litestream
 
-After adding `{:litestream, "~> 0.4.0"}` in your `mix.exs` file and running `mix deps.get`, open your `application.ex`
+After adding `{:litestream, "~> 0.5.0"}` in your `mix.exs` file and running `mix deps.get`, open your `application.ex`
 file and add the following to your supervision tree:
 
 ```elixir
@@ -104,7 +111,52 @@ config :my_app, Litestream,
 ```
 
 With those in place, you should be all set to go! As soon as your application starts, your database will be
-automatically synced with your remote destination.
+automatically synced using your chosen backup strategy.
+
+### Backup Strategies
+
+The following strategies are available under the `Litestream.Strategy` namespace for configuration in `runtime.exs`:
+
+| Strategy | Destination |
+|---|---|
+| `LocalFile` | Local filesystem (development/testing only) |
+| `ObjectStorage` | Any S3-compatible store (AWS S3, etc.) |
+| `AzureBlobStorage` | Azure Blob Storage |
+| `BackblazeB2` | Backblaze B2 |
+| `CloudflareR2` | Cloudflare R2 |
+| `DigitalOceanSpaces` | DigitalOcean Spaces |
+| `Firebase` | Firebase Storage |
+| `GoogleCloudStorage` | Google Cloud Storage |
+| `LinodeObjectStorage` | Linode Object Storage |
+| `Minio` | MinIO |
+| `NatsJetstream` | NATS JetStream Object Store |
+| `ScalewayObjectStorage` | Scaleway Object Storage |
+| `SFTP` | SFTP server |
+| `SupabaseStorage` | Supabase Storage |
+| `Tigris` | Tigris |
+| `Custom` | BYO Litestream YAML config file |
+
+For example, to back up to an S3-compatible store in production:
+
+```elixir
+if config_env() == :prod do
+# ... #
+config :my_app, Litestream,
+  repo: MyApp.Repo,
+  strategy: %Litestream.Strategy.ObjectStorage{
+    access_key_id: System.fetch_env!("AWS_ACCESS_KEY_ID"),
+    secret_access_key: System.fetch_env!("AWS_SECRET_ACCESS_KEY"),
+    url: System.fetch_env!("LITESTREAM_REPLICA_URL")
+  }
+# ... #
+end
+```
+
+Find the required fields for a strategy under its module definition at [hexdocs.pm/litestream](https://hexdocs.pm/litestream).
+
+### On Container Deployments
+
+In minimal container environments the `SHELL` environment variable is often unset. This is required by `erlexec` which handles the Litestream process, so the library detects this and defaults SHELL to `/bin/sh` automatically — if you see a warning in your logs about it, that is expected and safe to ignore.
 
 ## Attribution
 
