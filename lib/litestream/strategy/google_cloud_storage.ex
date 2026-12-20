@@ -5,6 +5,7 @@ defmodule Litestream.Strategy.GoogleCloudStorage do
   """
 
   alias __MODULE__
+  alias Litestream.Config
   alias Litestream.Replicator
 
   @type t :: %GoogleCloudStorage{
@@ -18,24 +19,17 @@ defmodule Litestream.Strategy.GoogleCloudStorage do
   defstruct @keys
 
   defimpl Replicator do
+    def config(%GoogleCloudStorage{} = strategy) do
+      {:replica,
+       [
+         {"type", "gs"},
+         {"bucket", strategy.bucket},
+         {"path", Config.url_path(strategy.path)}
+       ]}
+    end
+
     def env_vars(%GoogleCloudStorage{credentials_file_path: credentials_file_path}) do
-      [
-        {"GOOGLE_APPLICATION_CREDENTIALS", credentials_file_path}
-      ]
-    end
-
-    def cli_args(%GoogleCloudStorage{bucket: bucket, path: path}, database) do
-      uri = %URI{
-        scheme: "gs",
-        host: bucket,
-        path: path
-      }
-
-      [database, URI.to_string(uri)]
-    end
-
-    def temp_file_contents(_struct, _database) do
-      nil
+      [{"GOOGLE_APPLICATION_CREDENTIALS", credentials_file_path}]
     end
   end
 end

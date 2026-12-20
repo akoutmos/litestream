@@ -5,6 +5,7 @@ defmodule Litestream.Strategy.AzureBlobStorage do
   """
 
   alias __MODULE__
+  alias Litestream.Config
   alias Litestream.Replicator
 
   @type t :: %AzureBlobStorage{
@@ -19,28 +20,17 @@ defmodule Litestream.Strategy.AzureBlobStorage do
   defstruct @keys
 
   defimpl Replicator do
-    def env_vars(%AzureBlobStorage{account_key: account_key}) do
-      [
-        {"LITESTREAM_AZURE_ACCOUNT_KEY", account_key}
-      ]
+    def config(%AzureBlobStorage{} = strategy) do
+      {:replica,
+       [
+         {"type", "abs"},
+         {"account-name", strategy.storage_account},
+         {"account-key", strategy.account_key},
+         {"bucket", strategy.container_name},
+         {"path", Config.url_path(strategy.path)}
+       ]}
     end
 
-    def cli_args(
-          %AzureBlobStorage{storage_account: storage_account, container_name: container_name, path: path},
-          database
-        ) do
-      uri = %URI{
-        scheme: "abs",
-        userinfo: storage_account,
-        host: container_name,
-        path: path
-      }
-
-      [database, URI.to_string(uri)]
-    end
-
-    def temp_file_contents(_struct, _database) do
-      nil
-    end
+    def env_vars(_strategy), do: []
   end
 end

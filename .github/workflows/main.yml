@@ -19,10 +19,10 @@ jobs:
       - name: Checkout code
         uses: actions/checkout@v4
       - name: Set up Elixir
-        uses: erlef/setup-elixir@v1
+        uses: erlef/setup-beam@v1
         with:
-          elixir-version: "1.18"
-          otp-version: "27"
+          elixir-version: "1.19"
+          otp-version: "28"
       - name: Restore dependencies cache
         uses: actions/cache@v4
         with:
@@ -31,12 +31,6 @@ jobs:
           restore-keys: ${{ runner.os }}-mix-v2-
       - name: Install dependencies
         run: mix deps.get
-      - name: Restore PLT cache
-        uses: actions/cache@v4
-        with:
-          path: priv/plts
-          key: ${{ runner.os }}-mix-v2-${{ hashFiles('**/mix.lock') }}
-          restore-keys: ${{ runner.os }}-mix-v2-
       - name: Mix Formatter
         run: mix format --check-formatted
       - name: Check for compiler warnings
@@ -46,6 +40,51 @@ jobs:
       - name: Doctor documentation checks
         run: mix doctor
 
+  dialyzer:
+    name: Dialyzer
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+      - name: Set up Elixir
+        id: beam
+        uses: erlef/setup-beam@v1
+        with:
+          elixir-version: "1.19"
+          otp-version: "28"
+      - name: Restore dependencies cache
+        uses: actions/cache@v4
+        with:
+          path: deps
+          key: ${{ runner.os }}-mix-v2-${{ hashFiles('**/mix.lock') }}
+          restore-keys: ${{ runner.os }}-mix-v2-
+      - name: Install dependencies
+        run: mix deps.get
+      - name: Compile
+        run: mix compile --warnings-as-errors
+
+      # The PLTs (priv/plts) only change with the Erlang, Elixir and dependency versions
+      - name: Restore PLT cache
+        id: plt_cache
+        uses: actions/cache/restore@v4
+        with:
+          key: plt-${{ runner.os }}-${{ steps.beam.outputs.otp-version }}-${{ steps.beam.outputs.elixir-version }}-${{ hashFiles('**/mix.lock') }}
+          restore-keys: plt-${{ runner.os }}-${{ steps.beam.outputs.otp-version }}-${{ steps.beam.outputs.elixir-version }}-
+          path: priv/plts
+      - name: Create PLTs
+        if: steps.plt_cache.outputs.cache-hit != 'true'
+        run: mix dialyzer --plt
+      # Saved in its own step, so that the PLTs are cached even when Dialyzer finds problems
+      - name: Save PLT cache
+        if: steps.plt_cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          key: ${{ steps.plt_cache.outputs.cache-primary-key }}
+          path: priv/plts
+      - name: Run Dialyzer
+        run: mix dialyzer --format github --format dialyxir
+
   unit_test:
     name: Run ExUnit tests
     runs-on: ubuntu-latest
@@ -53,15 +92,15 @@ jobs:
     strategy:
       matrix:
         elixir:
-          - "1.18"
+          - "1.19"
         otp:
-          - "27"
+          - "28"
 
     steps:
       - name: Checkout code
         uses: actions/checkout@v4
       - name: Set up Elixir
-        uses: erlef/setup-elixir@v1
+        uses: erlef/setup-beam@v1
         with:
           elixir-version: ${{ matrix.elixir }}
           otp-version: ${{ matrix.otp }}
@@ -77,3 +116,115 @@ jobs:
         env:
           MIX_ENV: test
         run: mix coveralls.github
+
+  # Replicates to and restores from real S3 compatible servers:
+  #   * AWS Emulator (https://github.com/aws/aws-emulator): AWS's own S3 emulation, served
+  #     over HTTPS with a certificate authority that is generated on every start.
+  #   * moto: what Litestream's own CI uses for S3, served over plain HTTP.
+  s3_integration_test:
+    name: S3 integration tests (${{ matrix.backend }})
+    runs-on: ubuntu-24.04
+
+    strategy:
+      fail-fast: false
+      matrix:
+        backend:
+          - aws-emulator
+          - moto
+
+    env:
+      MIX_ENV: test
+      LITESTREAM_TEST_S3_BUCKET: litestream-ci
+
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+      - name: Set up Elixir
+        uses: erlef/setup-beam@v1
+        with:
+          elixir-version: "1.19"
+          otp-version: "28"
+      - name: Restore dependencies cache
+        uses: actions/cache@v4
+        with:
+          path: deps
+          key: ${{ runner.os }}-mix-v2-${{ hashFiles('**/mix.lock') }}
+          restore-keys: ${{ runner.os }}-mix-v2-
+      - name: Install dependencies
+        run: mix deps.get
+
+      - name: Start AWS Emulator
+        if: matrix.backend == 'aws-emulator'
+        env:
+          # To pin a version, use .../LTS/aws-emulator_<version>-1_amd64.deb
+          # (see https://downloads.aws.com/aws-emulator/packages/aws-emulator/LTS/versions.json)
+          AWS_EMULATOR_DEB_URL: https://downloads.aws.com/aws-emulator/packages/aws-emulator/LTS/latest/aws-emulator_amd64.deb
+          EMULATOR_TELEMETRY: "off"
+        run: |
+          curl -fsSL -o "$RUNNER_TEMP/aws-emulator.deb" "$AWS_EMULATOR_DEB_URL"
+          sudo apt-get install -y "$RUNNER_TEMP/aws-emulator.deb"
+          aws-emulator -v
+
+          nohup aws-emulator -p 9297 --telemetry off > "$RUNNER_TEMP/s3-server.log" 2>&1 &
+
+          # The emulator publishes its CA certificate, credentials and config (written last)
+          # into ~/.aws/emulator/<port>/ once it is ready
+          emulator_dir="$HOME/.aws/emulator/9297"
+          for _ in $(seq 1 60); do
+            if [ -s "$emulator_dir/config" ] &&
+              curl -fsS --cacert "$emulator_dir/ca.pem" https://127.0.0.1:9297/__admin/health > /dev/null 2>&1; then
+              break
+            fi
+            sleep 1
+          done
+          curl -fsS --cacert "$emulator_dir/ca.pem" https://127.0.0.1:9297/__admin/health > /dev/null
+
+          ini_value() { sed -n "s/^[[:space:]]*$1[[:space:]]*=[[:space:]]*//p" "$2" | head -n 1; }
+          {
+            echo "LITESTREAM_TEST_S3_ENDPOINT=https://127.0.0.1:9297"
+            echo "LITESTREAM_TEST_S3_CA_FILE=$emulator_dir/ca.pem"
+            echo "LITESTREAM_TEST_S3_REGION=$(ini_value region "$emulator_dir/config")"
+            echo "LITESTREAM_TEST_S3_ACCESS_KEY_ID=$(ini_value aws_access_key_id "$emulator_dir/emulator_credentials")"
+            echo "LITESTREAM_TEST_S3_SECRET_ACCESS_KEY=$(ini_value aws_secret_access_key "$emulator_dir/emulator_credentials")"
+          } >> "$GITHUB_ENV"
+
+      - name: Set up Python
+        if: matrix.backend == 'moto'
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Start moto
+        if: matrix.backend == 'moto'
+        run: |
+          pip install "moto[server]==5.2.7"
+          nohup moto_server -H 127.0.0.1 -p 5000 > "$RUNNER_TEMP/s3-server.log" 2>&1 &
+
+          for _ in $(seq 1 30); do
+            curl -fsS http://127.0.0.1:5000/ > /dev/null 2>&1 && break
+            sleep 1
+          done
+          curl -fsS http://127.0.0.1:5000/ > /dev/null
+
+          {
+            echo "LITESTREAM_TEST_S3_ENDPOINT=http://127.0.0.1:5000"
+            echo "LITESTREAM_TEST_S3_REGION=us-east-1"
+            echo "LITESTREAM_TEST_S3_ACCESS_KEY_ID=test"
+            echo "LITESTREAM_TEST_S3_SECRET_ACCESS_KEY=test"
+          } >> "$GITHUB_ENV"
+
+      - name: Create the test bucket
+        run: |
+          export AWS_ACCESS_KEY_ID="$LITESTREAM_TEST_S3_ACCESS_KEY_ID"
+          export AWS_SECRET_ACCESS_KEY="$LITESTREAM_TEST_S3_SECRET_ACCESS_KEY"
+          export AWS_DEFAULT_REGION="$LITESTREAM_TEST_S3_REGION"
+          if [ -n "${LITESTREAM_TEST_S3_CA_FILE:-}" ]; then
+            export AWS_CA_BUNDLE="$LITESTREAM_TEST_S3_CA_FILE"
+          fi
+          aws --endpoint-url "$LITESTREAM_TEST_S3_ENDPOINT" s3api create-bucket --bucket "$LITESTREAM_TEST_S3_BUCKET"
+
+      - name: Run the S3 tests
+        run: mix test --only s3
+
+      - name: Print the S3 server log
+        if: failure()
+        run: cat "$RUNNER_TEMP/s3-server.log"
