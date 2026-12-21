@@ -40,7 +40,7 @@ dependencies in `mix.exs`:
 ```elixir
 def deps do
   [
-    {:litestream, "~> 0.5.0"}
+    {:litestream, "~> 0.6.0"}
   ]
 end
 ```
@@ -118,24 +118,24 @@ binary must be Litestream 0.5.19 or newer.
 The `:strategy` option tells Litestream where to replicate your database to. These strategies are available under
 the `Litestream.Strategy` namespace:
 
-| Strategy                  | Destination                                                    |
-| ------------------------- | -------------------------------------------------------------- |
-| `AzureBlobStorage`        | Azure Blob Storage                                             |
-| `BackblazeB2`             | Backblaze B2                                                   |
-| `CloudflareR2`            | Cloudflare R2                                                  |
-| `DigitalOceanSpaces`      | DigitalOcean Spaces                                            |
-| `Filebase`                | Filebase                                                       |
-| `GoogleCloudStorage`      | Google Cloud Storage                                           |
-| `LinodeObjectStorage`     | Linode Object Storage                                          |
-| `LocalFile`               | A directory on the local file system                           |
-| `Minio`                   | MinIO or any other self-hosted S3 compatible object store      |
-| `NatsJetstream`           | A NATS JetStream object store                                  |
-| `ObjectStorage`           | Anything Litestream can address with a replica URL, like AWS S3 |
-| `ScalewayObjectStorage`   | Scaleway Object Storage                                        |
-| `SFTP`                    | An SFTP server                                                 |
-| `SupabaseStorage`         | Supabase Storage                                               |
-| `Tigris`                  | Tigris                                                         |
-| `Custom`                  | Your own Litestream configuration (a file or a YAML string)    |
+| Strategy                | Destination                                                     |
+| ----------------------- | --------------------------------------------------------------- |
+| `AzureBlobStorage`      | Azure Blob Storage                                              |
+| `BackblazeB2`           | Backblaze B2                                                    |
+| `CloudflareR2`          | Cloudflare R2                                                   |
+| `DigitalOceanSpaces`    | DigitalOcean Spaces                                             |
+| `Filebase`              | Filebase                                                        |
+| `GoogleCloudStorage`    | Google Cloud Storage                                            |
+| `LinodeObjectStorage`   | Linode Object Storage                                           |
+| `LocalFile`             | A directory on the local file system                            |
+| `Minio`                 | MinIO or any other self-hosted S3 compatible object store       |
+| `NatsJetstream`         | A NATS JetStream object store                                   |
+| `ObjectStorage`         | Anything Litestream can address with a replica URL, like AWS S3 |
+| `ScalewayObjectStorage` | Scaleway Object Storage                                         |
+| `SFTP`                  | An SFTP server                                                  |
+| `SupabaseStorage`       | Supabase Storage                                                |
+| `Tigris`                | Tigris                                                          |
+| `Custom`                | Your own Litestream configuration (a file or a YAML string)     |
 
 For example, to back up to AWS S3:
 

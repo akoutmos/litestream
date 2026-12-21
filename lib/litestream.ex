@@ -22,10 +22,16 @@ defmodule Litestream do
 
   @call_timeout 10_000
 
+  @typedoc """
+  How the Litestream process exited: its exit code, the signal that killed it, or the
+  reason that the OS process went down otherwise.
+  """
+  @type exit_status :: non_neg_integer() | {:signal, atom() | integer()} | {:down, term()}
+
   @typedoc "The reasons that `restore/1` can fail with."
   @type restore_error ::
           :timeout
-          | {:exit_status, Exec.exit_status(), output :: String.t()}
+          | {:exit_status, exit_status(), output :: String.t()}
           | {:start_failed, term()}
           | {:download_failed, term()}
           | {:bin_path_not_found, Path.t()}

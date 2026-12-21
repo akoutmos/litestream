@@ -9,10 +9,9 @@ defmodule Litestream.Exec do
 
   alias Litestream.Config
 
-  @type exit_status :: non_neg_integer() | {:signal, atom() | integer()} | {:down, term()}
   @type run_error ::
           :timeout
-          | {:exit_status, exit_status(), output :: String.t()}
+          | {:exit_status, Litestream.exit_status(), output :: String.t()}
           | {:start_failed, term()}
 
   @doc """

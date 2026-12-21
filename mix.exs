@@ -4,7 +4,7 @@ defmodule Litestream.MixProject do
   def project do
     [
       app: :litestream,
-      version: "0.5.0",
+      version: "0.6.0",
       elixir: "~> 1.19",
       name: "Litestream",
       source_url: "https://github.com/akoutmos/litestream",
@@ -34,7 +34,7 @@ defmodule Litestream.MixProject do
       # Required dependencies
       {:erlexec, "~> 2.2"},
       {:castore, "~> 1.0"},
-      {:octo_fetch, "~> 0.5.0"},
+      {:octo_fetch, "~> 0.6.0"},
       {:nimble_options, "~> 1.1"},
 
       # Test dependencies
