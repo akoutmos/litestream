@@ -70,15 +70,12 @@ defmodule Litestream.Config do
   def url_path(nil), do: nil
 
   def url_path(path) when is_binary(path) do
-    path
-    |> String.split("/")
-    |> Enum.reduce([], fn
-      segment, acc when segment in ["", "."] -> acc
-      "..", acc -> Enum.drop(acc, 1)
-      segment, acc -> [segment | acc]
-    end)
-    |> Enum.reverse()
-    |> Enum.join("/")
+    # Rooting the path at "/" makes Path.expand/1 a pure normalization: it never resolves
+    # against the working directory and never expands "~".
+    "/"
+    |> Path.join(path)
+    |> Path.expand()
+    |> String.trim_leading("/")
     |> case do
       "" -> nil
       cleaned -> cleaned

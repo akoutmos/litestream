@@ -60,8 +60,17 @@ defmodule Litestream.ConfigTest do
           {"/", nil},
           {"db", "db"},
           {"/db", "db"},
+          {".", nil},
           {"/backups//my_app/./db/", "backups/my_app/db"},
-          {"../a/../b", "b"}
+          {"a/./b/..", "a"},
+          {"../a/../b", "b"},
+          {"a/../../../c", "c"},
+          {"//looks-like-a-host/db", "looks-like-a-host/db"},
+          {"a b/c", "a b/c"},
+          {"a?b#c", "a?b#c"},
+          {"a%20b", "a%20b"},
+          {"~/db", "~/db"},
+          {"...", "..."}
         ] do
       test "normalizes #{inspect(path)}" do
         assert Config.url_path(unquote(path)) == unquote(expected)
