@@ -19,8 +19,7 @@ defmodule Litestream.MixProject do
       deps: deps(),
       dialyzer: dialyzer(),
       package: package(),
-      docs: docs(),
-      aliases: aliases()
+      docs: docs()
     ]
   end
 
@@ -67,7 +66,7 @@ defmodule Litestream.MixProject do
   defp package do
     [
       name: "litestream",
-      files: ~w(lib mix.exs README.md LICENSE CHANGELOG.md),
+      files: ~w(lib mix.exs README.md LICENSE CHANGELOG.md images),
       licenses: ["MIT"],
       maintainers: ["Alex Koutmos"],
       links: %{
@@ -83,7 +82,8 @@ defmodule Litestream.MixProject do
       main: "readme",
       # Source links point at the release tag, so they keep matching the published code
       source_ref: "v#{@version}",
-      logo: "guides/images/logo.svg",
+      # The README references its images as images/..., which works on GitHub, hex.pm and in the docs
+      assets: %{"images" => "images"},
       groups_for_modules: [
         "Backup Strategies": [
           Litestream.Strategy.AzureBlobStorage,
@@ -121,23 +121,5 @@ defmodule Litestream.MixProject do
         "coveralls.github": :test
       ]
     ]
-  end
-
-  defp aliases do
-    [
-      docs: ["docs", &copy_files/1]
-    ]
-  end
-
-  defp copy_files(_) do
-    # Set up directory structure
-    File.mkdir_p!("./doc/guides/images")
-
-    # Copy over image files
-    "./guides/images/"
-    |> File.ls!()
-    |> Enum.each(fn image_file ->
-      File.cp!("./guides/images/#{image_file}", "./doc/guides/images/#{image_file}")
-    end)
   end
 end
