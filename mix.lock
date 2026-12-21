@@ -21,7 +21,6 @@
   "makeup_erlang": {:hex, :makeup_erlang, "1.1.0", "835f7e60792e08824cda445639555d7bf1bbbddb1b60b306e33cb6f6db24dc74", [:mix], [{:makeup, "~> 1.0", [hex: :makeup, repo: "hexpm", optional: false]}], "hexpm", "1cd6780fb1dd1a03979abaed0fe82712b0625118fd5257d3ebbf73f960c73c3c"},
   "nimble_options": {:hex, :nimble_options, "1.2.0", "73e5c5fecb08e59f390e0f59c2320b585d72470dbdd9230a469e06881b9dd4a8", [:mix], [], "hexpm", "3a784a75ef9e407619c8c9e98239b1acd29216deb737044a8c1063e2671ce6d9"},
   "nimble_parsec": {:hex, :nimble_parsec, "1.4.2", "8efba0122db06df95bfaa78f791344a89352ba04baedd3849593bfce4d0dc1c6", [:mix], [], "hexpm", "4b21398942dda052b403bbe1da991ccd03a053668d147d53fb8c4e0efe09c973"},
-  "octo_fetch": {:hex, :octo_fetch, "0.6.0", "dc9451e41cc092bf01417c01c6e35b9bf8c0358869a887f9cb9dd541ca3a1d02", [:mix], [{:castore, "~> 1.0", [hex: :castore, repo: "hexpm", optional: false]}], "hexpm", "7ad78a1a997e4ee6db1e3a137777e7b8b3dd18dd0cd1943c4b973e5a7255871d"},
-  "ssl_verify_fun": {:hex, :ssl_verify_fun, "1.1.9", "4ff292dc16e728fde1235cf5fa6bcd3ca01864004526f71a4a70935509d1a7f1", [:make, :mix, :rebar3], [], "hexpm", "19f24ad715ef6255d530b2f0db8b2d2191ae435b6527234e943f523e84ed0895"},
+  "octo_fetch": {:hex, :octo_fetch, "0.6.0", "e422433de17c6c164c89584ab8dfd8da36d033a39226194082df876b1d3ce432", [:mix], [{:castore, "~> 1.0", [hex: :castore, repo: "hexpm", optional: false]}], "hexpm", "e50a6173020abc188b90b6f4998119e9fd38551a21f5079767d364b495cbd739"},
   "telemetry": {:hex, :telemetry, "1.4.3", "d0333fa869361e6833d6ff8e806ff4d8553fe1332fcce0af86c7381951a1dc2f", [:rebar3], [], "hexpm", "17a63581cf2e832a238287f5fe6811e8ca1f333249f1376ad653164a3c4770d4"},
 }
