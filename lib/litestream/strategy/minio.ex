@@ -1,7 +1,12 @@
 defmodule Litestream.Strategy.Minio do
   @moduledoc """
   Use this strategy for backing up your SQLite DB file to
-  MinIO's object storage.
+  MinIO's object storage, or any other self-hosted S3-compatible
+  object store.
+
+  Include the scheme in the `:endpoint` (for example `http://localhost:9000`), as
+  Litestream defaults to HTTPS. If the server uses a certificate signed by your own
+  certificate authority, set `:ca_file` to the path of the CA certificate (PEM).
   """
 
   alias __MODULE__
@@ -12,44 +17,29 @@ defmodule Litestream.Strategy.Minio do
           path: String.t(),
           endpoint: String.t(),
           access_key_id: String.t(),
-          secret_access_key: String.t()
+          secret_access_key: String.t(),
+          ca_file: Path.t() | nil
         }
 
   @required_keys [:bucket, :path, :endpoint, :access_key_id, :secret_access_key]
   @enforce_keys @required_keys
-  defstruct [:temp_config_path | @required_keys]
+  defstruct [:ca_file | @required_keys]
 
   defimpl Replicator do
-    def env_vars(_struct) do
-      []
+    def config(%Minio{} = strategy) do
+      {:replica,
+       [
+         {"type", "s3"},
+         {"bucket", strategy.bucket},
+         {"path", strategy.path},
+         {"endpoint", strategy.endpoint},
+         {"region", "us-east-1"},
+         {"access-key-id", strategy.access_key_id},
+         {"secret-access-key", strategy.secret_access_key},
+         {"ca-file", strategy.ca_file}
+       ]}
     end
 
-    def cli_args(%Minio{temp_config_path: config_path}, _database) do
-      ["-config", config_path]
-    end
-
-    def temp_file_contents(
-          %Minio{
-            bucket: bucket,
-            path: path,
-            endpoint: endpoint,
-            access_key_id: access_key_id,
-            secret_access_key: secret_access_key
-          },
-          database
-        ) do
-      """
-      dbs:
-        - path: #{database}
-          replica:
-            type: s3
-            bucket: #{bucket}
-            path: #{path}
-            endpoint: #{endpoint}
-            region: us-east-1
-            access-key-id: #{access_key_id}
-            secret-access-key: #{secret_access_key}
-      """
-    end
+    def env_vars(_strategy), do: []
   end
 end

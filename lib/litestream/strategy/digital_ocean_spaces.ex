@@ -5,6 +5,7 @@ defmodule Litestream.Strategy.DigitalOceanSpaces do
   """
 
   alias __MODULE__
+  alias Litestream.Config
   alias Litestream.Replicator
 
   @type t :: %DigitalOceanSpaces{
@@ -20,25 +21,21 @@ defmodule Litestream.Strategy.DigitalOceanSpaces do
   defstruct @keys
 
   defimpl Replicator do
-    def env_vars(%DigitalOceanSpaces{access_key_id: access_key_id, secret_access_key: secret_access_key}) do
-      [
-        {"LITESTREAM_ACCESS_KEY_ID", access_key_id},
-        {"LITESTREAM_SECRET_ACCESS_KEY", secret_access_key}
-      ]
+    def config(%DigitalOceanSpaces{} = strategy) do
+      {:replica,
+       [
+         {"type", "s3"},
+         {"bucket", strategy.space_name},
+         {"path", Config.url_path(strategy.path)},
+         {"endpoint", "https://#{strategy.region}.digitaloceanspaces.com"},
+         {"region", strategy.region},
+         # Spaces is addressed virtual-host style, as it was with the replica URL
+         {"force-path-style", false},
+         {"access-key-id", strategy.access_key_id},
+         {"secret-access-key", strategy.secret_access_key}
+       ]}
     end
 
-    def cli_args(%DigitalOceanSpaces{space_name: space_name, region: region, path: path}, database) do
-      uri = %URI{
-        scheme: "s3",
-        host: "#{space_name}.#{region}.digitaloceanspaces.com",
-        path: path
-      }
-
-      [database, URI.to_string(uri)]
-    end
-
-    def temp_file_contents(_struct, _database) do
-      nil
-    end
+    def env_vars(_strategy), do: []
   end
 end

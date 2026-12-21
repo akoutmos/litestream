@@ -1,10 +1,11 @@
 defmodule Litestream.Strategy.SupabaseStorage do
   @moduledoc """
   Use this strategy for backing up your SQLite DB file to
-  Suprabase Storage.
+  Supabase Storage.
   """
 
   alias __MODULE__
+  alias Litestream.Config
   alias Litestream.Replicator
 
   @type t :: %SupabaseStorage{
@@ -20,26 +21,18 @@ defmodule Litestream.Strategy.SupabaseStorage do
   defstruct @keys
 
   defimpl Replicator do
-    def env_vars(%SupabaseStorage{access_key_id: access_key_id, secret_access_key: secret_access_key}) do
-      [
-        {"AWS_ACCESS_KEY_ID", access_key_id},
-        {"AWS_SECRET_ACCESS_KEY", secret_access_key}
-      ]
+    def config(%SupabaseStorage{} = strategy) do
+      {:replica,
+       [
+         {"type", "s3"},
+         {"bucket", strategy.bucket},
+         {"path", Config.url_path(strategy.path)},
+         {"endpoint", "#{strategy.project_ref}.supabase.co/storage/v1/s3"},
+         {"access-key-id", strategy.access_key_id},
+         {"secret-access-key", strategy.secret_access_key}
+       ]}
     end
 
-    def cli_args(%SupabaseStorage{bucket: bucket, path: path, project_ref: project_ref}, database) do
-      uri = %URI{
-        scheme: "s3",
-        host: "#{bucket}.linodeobjects.com",
-        path: path,
-        query: [endpoint: "#{project_ref}.supabase.co/storage/v1/s3"]
-      }
-
-      [database, URI.to_string(uri)]
-    end
-
-    def temp_file_contents(_struct, _database) do
-      nil
-    end
+    def env_vars(_strategy), do: []
   end
 end

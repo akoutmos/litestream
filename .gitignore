@@ -25,3 +25,7 @@ erl_crash.dump
 # Somewhere to store the litestream binaries during development
 /downloads/
 /priv/litestream
+
+# Dialyzer PLTs (cached in CI)
+/priv/plts/*.plt
+/priv/plts/*.plt.hash

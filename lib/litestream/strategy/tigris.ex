@@ -18,28 +18,18 @@ defmodule Litestream.Strategy.Tigris do
   defstruct @keys
 
   defimpl Replicator do
-    def env_vars(%Tigris{access_key_id: access_key_id, secret_access_key: secret_access_key}) do
-      [
-        {"AWS_ACCESS_KEY_ID", access_key_id},
-        {"AWS_SECRET_ACCESS_KEY", secret_access_key}
-      ]
+    def config(%Tigris{} = strategy) do
+      {:replica,
+       [
+         {"type", "s3"},
+         {"bucket", strategy.bucket},
+         {"endpoint", "fly.storage.tigris.dev"},
+         {"region", "auto"},
+         {"access-key-id", strategy.access_key_id},
+         {"secret-access-key", strategy.secret_access_key}
+       ]}
     end
 
-    def cli_args(%Tigris{bucket: bucket}, database) do
-      uri = %URI{
-        scheme: "s3",
-        host: bucket,
-        query: [
-          region: "auto",
-          endpoint: "fly.storage.tigris.dev"
-        ]
-      }
-
-      [database, URI.to_string(uri)]
-    end
-
-    def temp_file_contents(_struct, _database) do
-      nil
-    end
+    def env_vars(_strategy), do: []
   end
 end

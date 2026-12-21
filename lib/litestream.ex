@@ -1,7 +1,12 @@
 defmodule Litestream do
   @moduledoc """
   This GenServer module allows you to run [Litestream](https://litestream.io/) via a port in the background
-  so that you can easily backup your SQLite database to an object store, a seperate local file, SFTP, etc.
+  so that you can easily backup your SQLite database to an object store, a separate local file, SFTP, etc.
+  `restore/1` restores the database from those backups.
+
+  The Litestream configuration is generated from the backup strategy and handed to the
+  Litestream binary over STDIN, so credentials are never written to disk or passed as
+  command line arguments.
   """
 
   use GenServer,
@@ -10,10 +15,41 @@ defmodule Litestream do
 
   require Logger
 
+  alias Litestream.Config
   alias Litestream.Downloader
+  alias Litestream.Exec
   alias Litestream.Replicator
 
   @call_timeout 10_000
+
+  @typedoc """
+  How the Litestream process exited: its exit code, the signal that killed it, or the
+  reason that the OS process went down otherwise.
+  """
+  @type exit_status :: non_neg_integer() | {:signal, atom() | integer()} | {:down, term()}
+
+  @typedoc "The reasons that `restore/1` can fail with."
+  @type restore_error ::
+          :timeout
+          | {:exit_status, exit_status(), output :: String.t()}
+          | {:start_failed, term()}
+          | {:download_failed, term()}
+          | {:bin_path_not_found, Path.t()}
+
+  @restore_options [
+    :repo,
+    :strategy,
+    :name,
+    :bin_path,
+    :version,
+    :output,
+    :if_db_not_exists,
+    :if_replica_exists,
+    :timestamp,
+    :txid,
+    :integrity_check,
+    timeout: :infinity
+  ]
 
   # +--------------------------------------------------------------------+
   # |                 GenServer Public API Functions                     |
@@ -28,22 +64,16 @@ defmodule Litestream do
   * `:strategy` - The Litestream backup strategy you want to use. REQUIRED
   * `:name` - The name of the GenServer process. By default it is `Litestream`. OPTIONAL
   * `:bin_path` - If you already have access to the Litestream binary, provide the path via this
-                  option so that you can skip the download step. OPTIONAL
-  * `:version` - The version of Litestream that you want to download. OPTIONAL
+                  option so that you can skip the download step. The binary must be Litestream
+                  0.5.19 or newer. OPTIONAL
+  * `:version` - The version of Litestream that you want to download. Must be one of the versions
+                 listed in `Litestream.Downloader`. OPTIONAL
   """
+  @spec start_link(keyword()) :: GenServer.on_start()
   def start_link(opts) do
-    repo = Keyword.fetch!(opts, :repo)
-    repo_config = repo.config()
-    database_file = Keyword.fetch!(repo_config, :database)
-
-    strategy =
-      opts
-      |> Keyword.fetch!(:strategy)
-      |> maybe_create_temp_file(database_file)
-
     state = %{
-      repo: repo,
-      strategy: strategy,
+      repo: Keyword.fetch!(opts, :repo),
+      strategy: fetch_strategy!(opts),
       bin_path: Keyword.get(opts, :bin_path, :download),
       version: Keyword.get(opts, :version, Downloader.default_version())
     }
@@ -55,6 +85,7 @@ defmodule Litestream do
   This function will return the status of the Litestream port with either a `:down` or
   `:running` atom.
   """
+  @spec status(GenServer.server()) :: :running | :down
   def status(name \\ __MODULE__) do
     GenServer.call(name, :status, @call_timeout)
   end
@@ -63,6 +94,7 @@ defmodule Litestream do
   This function will cleanly stop the Litestream process, but the GenServer will still be
   running.
   """
+  @spec stop_litestream(GenServer.server()) :: :ok
   def stop_litestream(name \\ __MODULE__) do
     GenServer.call(name, :stop_litestream, @call_timeout)
   end
@@ -71,8 +103,72 @@ defmodule Litestream do
   This function will start the Litestream process, if it is not currently running. If it is
   already running, then this operation is effectively a no-op.
   """
+  @spec start_litestream(GenServer.server()) :: :ok
   def start_litestream(name \\ __MODULE__) do
     GenServer.call(name, :start_litestream, @call_timeout)
+  end
+
+  @doc """
+  Restores the SQLite database of the `:repo` from the backups that the `:strategy` points to,
+  by running `litestream restore`. It runs in the calling process and returns once the restore
+  has finished.
+
+  It accepts the same options as `start_link/1` (`:name` is ignored), so you can pass it the
+  same configuration, plus these options:
+
+  * `:output` - Where to write the restored database. Defaults to the database path of the
+                `:repo`. Litestream refuses to overwrite an existing database.
+  * `:if_db_not_exists` - When `true`, return `:ok` without restoring anything if the database
+                          already exists. Defaults to `false`.
+  * `:if_replica_exists` - When `true`, return `:ok` without restoring anything if there are no
+                           backups to restore from. Defaults to `false`.
+  * `:timestamp` - Restore the database as it was at this point in time (a `DateTime` or an
+                   RFC 3339 string). Defaults to the latest backup.
+  * `:txid` - Restore the database up to and including this transaction ID (hex encoded).
+  * `:integrity_check` - Check the restored database with `:quick` or `:full`. Defaults to
+                         `:none`.
+  * `:timeout` - How long to wait for the restore, in milliseconds. Litestream is killed when it
+                 takes longer. Defaults to `:infinity`.
+
+  A common use is restoring the database when the application starts on a fresh machine, before
+  the Repo starts:
+
+  ```elixir
+  def start(_type, _args) do
+    litestream_opts = Application.get_env(:my_app, Litestream)
+
+    :ok = Litestream.restore(litestream_opts ++ [if_db_not_exists: true, if_replica_exists: true])
+
+    children = [
+      MyApp.Repo,
+      {Litestream, litestream_opts},
+      ...
+    ]
+
+    Supervisor.start_link(children, strategy: :one_for_one, name: MyApp.Supervisor)
+  end
+  ```
+
+  Returns `:ok` on success. Returns `{:error, {:exit_status, status, output}}` when Litestream
+  fails, where `output` is what Litestream logged.
+  """
+  @spec restore(keyword()) :: :ok | {:error, restore_error()}
+  def restore(opts) do
+    opts = Keyword.validate!(opts, @restore_options)
+    strategy = fetch_strategy!(opts)
+    repo_config = Keyword.fetch!(opts, :repo).config()
+    database = Path.expand(Keyword.fetch!(repo_config, :database))
+    command = Config.command(strategy, database, "restore", restore_args(opts, database))
+
+    with {:ok, bin_path} <-
+           resolve_bin_path(
+             Keyword.get(opts, :bin_path, :download),
+             Keyword.fetch!(repo_config, :otp_app),
+             Keyword.get(opts, :version, Downloader.default_version())
+           ),
+         {:ok, _output} <- Exec.run(bin_path, command, opts[:timeout]) do
+      :ok
+    end
   end
 
   # +------------------------------------------------------------------+
@@ -108,59 +204,37 @@ defmodule Litestream do
 
   @impl true
   def handle_continue(:download_litestream, %{otp_app: otp_app, version: version} = state) do
-    otp_app_priv_dir = :code.priv_dir(otp_app)
-    download_dir = Path.join(otp_app_priv_dir, "/litestream/download")
-    bin_dir = Path.join(otp_app_priv_dir, "/litestream/bin")
+    case resolve_bin_path(:download, otp_app, version) do
+      {:ok, bin_path} ->
+        {:noreply, Map.put(state, :bin_path, bin_path), {:continue, :start_litestream}}
 
-    File.mkdir_p!(download_dir)
-    File.mkdir_p!(bin_dir)
-
-    bin_path =
-      case Downloader.download(bin_dir, override_version: version) do
-        {:ok, output_files, []} ->
-          Enum.find(output_files, fn file ->
-            String.ends_with?(file, "litestream")
-          end)
-
-        {:skip, bin_path} ->
-          bin_path
-      end
-
-    updated_state = Map.put(state, :bin_path, bin_path)
-
-    {:noreply, updated_state, {:continue, :start_litestream}}
+      {:error, reason} ->
+        {:stop, {:litestream_download_failed, reason}, state}
+    end
   end
 
   def handle_continue(:start_litestream, state) do
-    {:ok, port_pid, os_pid} =
-      [
-        state.bin_path,
-        "replicate"
-        | Replicator.cli_args(state.strategy, state.database)
-      ]
-      |> Enum.join(" ")
-      |> :exec.run_link([
-        :monitor,
-        {:env,
-         [
-           :clear | Replicator.env_vars(state.strategy)
-         ]},
-        {:kill_timeout, 10},
-        :stdout,
-        :stderr
-      ])
+    command = Config.command(state.strategy, state.database, "replicate")
 
-    updated_state =
-      state
-      |> Map.put(:port_pid, port_pid)
-      |> Map.put(:os_pid, os_pid)
+    case :exec.run_link(Exec.argv(state.bin_path, command), Exec.options(command)) do
+      {:ok, port_pid, os_pid} ->
+        :ok = Exec.send_config(os_pid, command)
 
-    {:noreply, updated_state}
+        updated_state =
+          state
+          |> Map.put(:port_pid, port_pid)
+          |> Map.put(:os_pid, os_pid)
+
+        {:noreply, updated_state}
+
+      {:error, reason} ->
+        {:stop, {:litestream_start_failed, reason}, state}
+    end
   end
 
   @impl true
   def handle_call(:status, _from, %{os_pid: os_pid} = state) do
-    if os_pid in :exec.which_children() do
+    if running?(os_pid) do
       {:reply, :running, state}
     else
       {:reply, :down, state}
@@ -168,7 +242,7 @@ defmodule Litestream do
   end
 
   def handle_call(:start_litestream, _from, %{os_pid: os_pid} = state) do
-    if os_pid in :exec.which_children() do
+    if running?(os_pid) do
       Logger.info("Litestream is already running")
 
       {:reply, :ok, state}
@@ -180,7 +254,7 @@ defmodule Litestream do
   end
 
   def handle_call(:stop_litestream, _from, %{port_pid: port_pid, os_pid: os_pid} = state) do
-    if os_pid in :exec.which_children() do
+    if running?(os_pid) do
       :ok = :exec.kill(port_pid, :sigterm)
 
       {:reply, :ok, clear_pids(state)}
@@ -192,42 +266,35 @@ defmodule Litestream do
   end
 
   @impl true
-  def handle_info({:EXIT, _os_pid, reason}, state) do
+  def handle_info({:EXIT, port_pid, reason}, %{port_pid: port_pid} = state) do
     Logger.info("Litestream has exited with reason: #{inspect(reason)}")
 
     {:noreply, clear_pids(state)}
   end
 
+  # An exit from a Litestream process that was already stopped (and possibly replaced by
+  # a new one via start_litestream/1) must not clear the pids of the current process.
+  def handle_info({:EXIT, _old_port_pid, reason}, state) do
+    Logger.info("A previous Litestream process has exited with reason: #{inspect(reason)}")
+
+    {:noreply, state}
+  end
+
   def handle_info({:DOWN, _os_pid, _process, _pid, reason}, state) do
-    Logger.info("Litestream has shutdown with reason: #{reason}")
+    Logger.info("Litestream has shutdown with reason: #{inspect(reason)}")
 
     {:noreply, state}
   end
 
-  def handle_info({:stdout, _os_pid, output}, state) do
-    Logger.info(output)
-
-    {:noreply, state}
-  end
-
-  def handle_info({:stderr, _os_pid, output}, state) do
-    Logger.warning(output)
+  def handle_info({stream, _os_pid, output}, state) when stream in [:stdout, :stderr] do
+    Exec.log_output(stream, output)
 
     {:noreply, state}
   end
 
   @impl true
-  def terminate(reason, state) do
+  def terminate(reason, _state) do
     Logger.info("Litestream is terminating with reason #{inspect(reason)}")
-
-    # Clean up any temp files created by the strategies
-    case state.strategy do
-      %_{temp_config_path: config_path} ->
-        File.rm(config_path)
-
-      _ ->
-        :no_op
-    end
 
     :ok
   end
@@ -235,21 +302,88 @@ defmodule Litestream do
   # +------------------------------------------------------------------+
   # |                   Private Helper Functions                       |
   # +------------------------------------------------------------------+
+  defp fetch_strategy!(opts) do
+    strategy = Keyword.fetch!(opts, :strategy)
+
+    if Replicator.impl_for(strategy) == nil do
+      raise ArgumentError,
+            "expected :strategy to implement the Litestream.Replicator protocol, got: #{inspect(strategy)}"
+    end
+
+    strategy
+  end
+
+  # Returns the path of the Litestream binary, downloading it first when needed. Each version
+  # gets its own directory so that upgrading this library (or changing the :version option)
+  # never reuses a previously downloaded binary of another version.
+  defp resolve_bin_path(:download, otp_app, version) do
+    bin_dir = Path.join([:code.priv_dir(otp_app), "litestream", "bin", version])
+    File.mkdir_p!(bin_dir)
+
+    case Downloader.download(bin_dir, override_version: version) do
+      {:ok, output_files, []} ->
+        case Enum.find(output_files, &String.ends_with?(&1, "litestream")) do
+          nil -> {:error, {:download_failed, {:binary_not_found, output_files}}}
+          bin_path -> {:ok, bin_path}
+        end
+
+      {:skip, bin_path} ->
+        {:ok, bin_path}
+
+      other ->
+        {:error, {:download_failed, other}}
+    end
+  end
+
+  defp resolve_bin_path(bin_path, _otp_app, _version) do
+    if File.exists?(bin_path) do
+      {:ok, bin_path}
+    else
+      {:error, {:bin_path_not_found, bin_path}}
+    end
+  end
+
+  defp restore_args(opts, database) do
+    flags = [
+      {"-if-db-not-exists", opts[:if_db_not_exists] == true},
+      {"-if-replica-exists", opts[:if_replica_exists] == true}
+    ]
+
+    values = [
+      {"-timestamp", timestamp(opts[:timestamp])},
+      {"-txid", opts[:txid]},
+      {"-integrity-check", integrity_check(opts[:integrity_check])},
+      {"-o", opts[:output] && Path.expand(opts[:output])}
+    ]
+
+    for({flag, true} <- flags, do: flag) ++
+      Enum.flat_map(values, fn
+        {_flag, nil} -> []
+        {flag, value} -> [flag, value]
+      end) ++ [database]
+  end
+
+  defp timestamp(nil), do: nil
+  defp timestamp(%DateTime{} = timestamp), do: DateTime.to_iso8601(timestamp)
+  defp timestamp(timestamp) when is_binary(timestamp), do: timestamp
+
+  defp timestamp(other) do
+    raise ArgumentError, "expected :timestamp to be a DateTime or an RFC 3339 string, got: #{inspect(other)}"
+  end
+
+  defp integrity_check(nil), do: nil
+  defp integrity_check(mode) when mode in [:none, :quick, :full], do: Atom.to_string(mode)
+
+  defp integrity_check(other) do
+    raise ArgumentError, "expected :integrity_check to be :none, :quick or :full, got: #{inspect(other)}"
+  end
+
+  defp running?(nil), do: false
+  defp running?(os_pid), do: os_pid in :exec.which_children()
+
   defp clear_pids(state) do
     state
     |> Map.put(:port_pid, nil)
     |> Map.put(:os_pid, nil)
-  end
-
-  defp maybe_create_temp_file(strategy, database) do
-    case Replicator.temp_file_contents(strategy, database) do
-      nil ->
-        strategy
-
-      file_contents ->
-        temp_path = Path.join(System.tmp_dir!(), "litestream-#{:erlang.unique_integer([:positive])}.yml")
-        File.write!(temp_path, file_contents)
-        Map.put(strategy, :temp_config_path, temp_path)
-    end
   end
 end

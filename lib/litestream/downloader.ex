@@ -1,27 +1,38 @@
 defmodule Litestream.Downloader do
   @moduledoc """
   This module is used to download the built Litestream binaries.
+
+  Only Litestream versions that can read their configuration from STDIN
+  (`-config -`, added in Litestream 0.5.19) are supported.
   """
 
   use OctoFetch,
-    latest_version: "0.5.9",
+    latest_version: "0.5.21",
     github_repo: "benbjohnson/litestream",
     download_versions: %{
-      "0.5.9" => [
-        {:darwin, :arm64, "1ccff96084d3e0faf4f8fabd22931fd774718f43b920480c48cbf366a558146d"},
-        {:darwin, :amd64, "61750da940ba00dce5a582fc549848754270acc6dca7643a8afea5cf32d45e9d"},
-        {:linux, :arm64, "330e290f98ecf00ac3b8b2e2f038d81ada2712da86a9466d3187f02ded269821"},
-        {:linux, :amd64, "e8612ef5424802723e8cfa2d07a182df60f9af71839b5ff5ef1e80dff38efbdd"},
-        {:windows, :arm64, "7bd96ec53d3b4fc3a4e5f312f751186a18db736c8c4600f5ebd2be70783703f7"},
-        {:windows, :amd64, "f83b9ca924717b03fd44fed3463591f603e400e9b295ec0f463c2bb867f23bdb"}
+      "0.5.21" => [
+        {:darwin, :arm64, "9a0de599040b90a68f14c8329a173805ca96093f43d37f9053035299ccca6e03"},
+        {:darwin, :amd64, "c02a4b7f2d3d733b861f7063224ba56b8a0aba3675cb5b25f4f63b6ca4c1ab51"},
+        {:linux, :arm64, "9633042e7586712b44412c8e4326175cb27ffd23f44696a2cea82100685be066"},
+        {:linux, :amd64, "c6bf22d41d4d33a1b7bdcab72babba74f412d20b3404ac4079dd32902c914cb6"},
+        {:windows, :arm64, "0fc267d47ae76f5b58905a944f950c104c23b9b0334014ae7ce0a690bef858aa"},
+        {:windows, :amd64, "4803cf1edda6fc1a1178a0108094ba729c4a689ed466864faf40bb0e9edd6c28"}
       ],
-      "0.5.8" => [
-        {:darwin, :arm64, "9f70cf6c79b09bcc9943f3acde0e207d008dc38b218a2992f46d4d0d0f6c830b"},
-        {:darwin, :amd64, "e4987bddd8b7ce8e176a22109d3e226a87c0df65bc1ffd1ed03f6ff0cdf78ffa"},
-        {:linux, :arm64, "7417919b8df803b02ca511adbf401771830526c9b22dcde10b9ab04714a346ee"},
-        {:linux, :amd64, "0a7234a3f1c8d0f1af95c3489c0012aba4b3d966bb12312bf61b65069873d853"},
-        {:windows, :arm64, "07a1dc7894eb2955f4076a433345a9e2919dc9c154e4fc60ed88eaf0782c8c6f"},
-        {:windows, :amd64, "6efb6b62794d216d7ace5f65383bb1bcdfad466b6e7278e806ea94731d625e36"}
+      "0.5.20" => [
+        {:darwin, :arm64, "9427b9027d4e6bd144685d94e739445f5899000e333dc3c894c9f30edf0d16ce"},
+        {:darwin, :amd64, "6c52979a1eed0c3273f6ebecb1a61a69c4d5d334b2ad17f750e5b00d1f927b9c"},
+        {:linux, :arm64, "3d6161620c67fbaa040e17a3cc829216199ecb6b0e0773d77ea93b0c75230328"},
+        {:linux, :amd64, "4e1688865b0b3e064de9ca3c6b4145389c4835b05c416e584f034b9c3bf424f6"},
+        {:windows, :arm64, "2548320b6ac0ae62fe323fbac4860cca0ce130a2185071cd89b3c093bf7e1144"},
+        {:windows, :amd64, "c35e8d67d93fa8498939ee403197fdcff1f2fb39f7144f43108f69b16bacc541"}
+      ],
+      "0.5.19" => [
+        {:darwin, :arm64, "83c521ee9d024e3edce9c96c53ec2c9bbda252e935638b1b61dfdd861635c227"},
+        {:darwin, :amd64, "7e5f1d1d98645d6d7c60570a99f9dd720e92f9818478d20e1954b2ba67190b66"},
+        {:linux, :arm64, "031b0929c903a52b3a90177f16c168b837bd01978027237806fdca88bbd970f9"},
+        {:linux, :amd64, "35d6df14ea5462e442a56f819318a6fd305ae7d9f8a5d9b71b27662124c2ec87"},
+        {:windows, :arm64, "7e13bc474f9600e56aaac1c5e65bd6f84f548c4b637d9fd2a26fb90ccb5a689b"},
+        {:windows, :amd64, "e5d9d6694d41e8d89b93481417fdec4425eea70074108a1f35d755c2530e7507"}
       ]
     }
 
