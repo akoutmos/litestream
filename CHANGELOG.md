@@ -9,6 +9,22 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [0.6.0] - 2026-12-21
 
+### Upgrading from 0.5.x
+
+- Elixir 1.19 or newer is required.
+- `Litestream.Strategy.Firebase` is now `Litestream.Strategy.Filebase`. Rename the struct; the fields are the same.
+- If you implemented the `Litestream.Replicator` protocol yourself, replace `cli_args/2` and `temp_file_contents/2`
+  with `config/1`. `env_vars/1` is unchanged. See the `Litestream.Replicator` documentation.
+- A binary passed with `:bin_path` must be Litestream 0.5.19 or newer, and `:version` must be one of 0.5.19, 0.5.20
+  or 0.5.21.
+- `Litestream.Strategy.LocalFile` (`:backup_path`), `Litestream.Strategy.NatsJetstream` (`:url`, `:bucket`),
+  `Litestream.Strategy.ObjectStorage` (`:url`) and `Litestream.Strategy.SFTP` (`:user`, `:host`, `:path`) now
+  require these fields when the struct is built. They did not work without them before either.
+- Binaries are now downloaded to `priv/litestream/bin/<version>/`. The binary that earlier versions downloaded to
+  `priv/litestream/bin/litestream` is no longer used and can be deleted.
+- Existing backups stay where they are: every strategy that worked in 0.5.x replicates to the same bucket and path,
+  so they can still be restored.
+
 ### Changed
 
 - Elixir 1.19 or newer is now required. CI runs on Elixir 1.19 and Erlang/OTP 28.

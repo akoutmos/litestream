@@ -1,13 +1,16 @@
 defmodule Litestream.MixProject do
   use Mix.Project
 
+  @version "0.6.0"
+  @source_url "https://github.com/akoutmos/litestream"
+
   def project do
     [
       app: :litestream,
-      version: "0.6.0",
+      version: @version,
       elixir: "~> 1.19",
       name: "Litestream",
-      source_url: "https://github.com/akoutmos/litestream",
+      source_url: @source_url,
       homepage_url: "https://hex.pm/packages/litestream",
       description: "Add Litestream to your SQLite powered application for effortless backups",
       start_permanent: Mix.env() == :prod,
@@ -64,11 +67,12 @@ defmodule Litestream.MixProject do
   defp package do
     [
       name: "litestream",
-      files: ~w(lib mix.exs README.md LICENSE),
+      files: ~w(lib mix.exs README.md LICENSE CHANGELOG.md),
       licenses: ["MIT"],
       maintainers: ["Alex Koutmos"],
       links: %{
-        "GitHub" => "https://github.com/akoutmos/litestream",
+        "GitHub" => @source_url,
+        "Changelog" => "https://hexdocs.pm/litestream/changelog.html",
         "Sponsor" => "https://github.com/sponsors/akoutmos"
       }
     ]
@@ -77,7 +81,8 @@ defmodule Litestream.MixProject do
   defp docs do
     [
       main: "readme",
-      source_ref: "master",
+      # Source links point at the release tag, so they keep matching the published code
+      source_ref: "v#{@version}",
       logo: "guides/images/logo.svg",
       groups_for_modules: [
         "Backup Strategies": [
@@ -100,7 +105,8 @@ defmodule Litestream.MixProject do
         ]
       ],
       extras: [
-        "README.md"
+        "README.md",
+        "CHANGELOG.md"
       ]
     ]
   end
