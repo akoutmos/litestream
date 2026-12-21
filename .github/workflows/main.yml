@@ -13,22 +13,30 @@ on:
 jobs:
   static_analysis:
     name: Static Analysis
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-26.04
 
     steps:
       - name: Checkout code
         uses: actions/checkout@v4
       - name: Set up Elixir
+        id: beam
         uses: erlef/setup-beam@v1
         with:
           elixir-version: "1.19"
           otp-version: "28"
+      # deps/ also holds native code compiled on the runner (erlexec's exec-port), which only
+      # runs on the image it was built on, so the cache is kept per image and Erlang/Elixir version
+      - name: Identify the runner image
+        id: runner
+        run: |
+          . /etc/os-release
+          echo "image=${ID}-${VERSION_ID}-$(uname -m)" >> "$GITHUB_OUTPUT"
       - name: Restore dependencies cache
         uses: actions/cache@v4
         with:
           path: deps
-          key: ${{ runner.os }}-mix-v2-${{ hashFiles('**/mix.lock') }}
-          restore-keys: ${{ runner.os }}-mix-v2-
+          key: deps-${{ steps.runner.outputs.image }}-otp-${{ steps.beam.outputs.otp-version }}-elixir-${{ steps.beam.outputs.elixir-version }}-${{ hashFiles('**/mix.lock') }}
+          restore-keys: deps-${{ steps.runner.outputs.image }}-otp-${{ steps.beam.outputs.otp-version }}-elixir-${{ steps.beam.outputs.elixir-version }}-
       - name: Install dependencies
         run: mix deps.get
       - name: Mix Formatter
@@ -42,7 +50,7 @@ jobs:
 
   dialyzer:
     name: Dialyzer
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-26.04
 
     steps:
       - name: Checkout code
@@ -53,12 +61,19 @@ jobs:
         with:
           elixir-version: "1.19"
           otp-version: "28"
+      # deps/ also holds native code compiled on the runner (erlexec's exec-port), which only
+      # runs on the image it was built on, so the cache is kept per image and Erlang/Elixir version
+      - name: Identify the runner image
+        id: runner
+        run: |
+          . /etc/os-release
+          echo "image=${ID}-${VERSION_ID}-$(uname -m)" >> "$GITHUB_OUTPUT"
       - name: Restore dependencies cache
         uses: actions/cache@v4
         with:
           path: deps
-          key: ${{ runner.os }}-mix-v2-${{ hashFiles('**/mix.lock') }}
-          restore-keys: ${{ runner.os }}-mix-v2-
+          key: deps-${{ steps.runner.outputs.image }}-otp-${{ steps.beam.outputs.otp-version }}-elixir-${{ steps.beam.outputs.elixir-version }}-${{ hashFiles('**/mix.lock') }}
+          restore-keys: deps-${{ steps.runner.outputs.image }}-otp-${{ steps.beam.outputs.otp-version }}-elixir-${{ steps.beam.outputs.elixir-version }}-
       - name: Install dependencies
         run: mix deps.get
       - name: Compile
@@ -87,7 +102,7 @@ jobs:
 
   unit_test:
     name: Run ExUnit tests
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-26.04
 
     strategy:
       matrix:
@@ -100,16 +115,24 @@ jobs:
       - name: Checkout code
         uses: actions/checkout@v4
       - name: Set up Elixir
+        id: beam
         uses: erlef/setup-beam@v1
         with:
           elixir-version: ${{ matrix.elixir }}
           otp-version: ${{ matrix.otp }}
+      # deps/ also holds native code compiled on the runner (erlexec's exec-port), which only
+      # runs on the image it was built on, so the cache is kept per image and Erlang/Elixir version
+      - name: Identify the runner image
+        id: runner
+        run: |
+          . /etc/os-release
+          echo "image=${ID}-${VERSION_ID}-$(uname -m)" >> "$GITHUB_OUTPUT"
       - name: Restore dependencies cache
         uses: actions/cache@v4
         with:
           path: deps
-          key: ${{ runner.os }}-mix-v2-${{ hashFiles('**/mix.lock') }}
-          restore-keys: ${{ runner.os }}-mix-v2-
+          key: deps-${{ steps.runner.outputs.image }}-otp-${{ steps.beam.outputs.otp-version }}-elixir-${{ steps.beam.outputs.elixir-version }}-${{ hashFiles('**/mix.lock') }}
+          restore-keys: deps-${{ steps.runner.outputs.image }}-otp-${{ steps.beam.outputs.otp-version }}-elixir-${{ steps.beam.outputs.elixir-version }}-
       - name: Install dependencies
         run: mix deps.get
       - name: ExUnit tests
@@ -123,7 +146,7 @@ jobs:
   #   * moto: what Litestream's own CI uses for S3, served over plain HTTP.
   s3_integration_test:
     name: S3 integration tests (${{ matrix.backend }})
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-26.04
 
     strategy:
       fail-fast: false
@@ -140,16 +163,24 @@ jobs:
       - name: Checkout code
         uses: actions/checkout@v4
       - name: Set up Elixir
+        id: beam
         uses: erlef/setup-beam@v1
         with:
           elixir-version: "1.19"
           otp-version: "28"
+      # deps/ also holds native code compiled on the runner (erlexec's exec-port), which only
+      # runs on the image it was built on, so the cache is kept per image and Erlang/Elixir version
+      - name: Identify the runner image
+        id: runner
+        run: |
+          . /etc/os-release
+          echo "image=${ID}-${VERSION_ID}-$(uname -m)" >> "$GITHUB_OUTPUT"
       - name: Restore dependencies cache
         uses: actions/cache@v4
         with:
           path: deps
-          key: ${{ runner.os }}-mix-v2-${{ hashFiles('**/mix.lock') }}
-          restore-keys: ${{ runner.os }}-mix-v2-
+          key: deps-${{ steps.runner.outputs.image }}-otp-${{ steps.beam.outputs.otp-version }}-elixir-${{ steps.beam.outputs.elixir-version }}-${{ hashFiles('**/mix.lock') }}
+          restore-keys: deps-${{ steps.runner.outputs.image }}-otp-${{ steps.beam.outputs.otp-version }}-elixir-${{ steps.beam.outputs.elixir-version }}-
       - name: Install dependencies
         run: mix deps.get
 
