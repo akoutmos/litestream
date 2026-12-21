@@ -37,7 +37,6 @@ defmodule Litestream.MixProject do
       {:erlexec, "~> 2.2"},
       {:castore, "~> 1.0"},
       {:octo_fetch, "~> 0.6.0"},
-      {:nimble_options, "~> 1.1"},
 
       # Test dependencies
       {:exqlite, "~> 0.44", only: :test},
