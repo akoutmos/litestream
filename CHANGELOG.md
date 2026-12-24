@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.7.0] - 2026-12-24
+
 ### Upgrading from 0.6.x
 
 - Nothing is logged anymore until you attach the default logger, including errors. To keep getting logs, call

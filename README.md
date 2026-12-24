@@ -44,7 +44,7 @@ dependencies in `mix.exs`:
 ```elixir
 def deps do
   [
-    {:litestream, "~> 0.6.0"}
+    {:litestream, "~> 0.7.0"}
   ]
 end
 ```
