@@ -7,6 +7,32 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Upgrading from 0.6.x
+
+- Nothing is logged anymore until you attach the default logger, including errors. To keep getting logs, call
+  `Litestream.DefaultLogger.attach()` in your `application.ex`, before your supervision tree starts.
+
+### Added
+
+- `Litestream.Strategy.Tigris` accepts a `:path` and an `:endpoint`. Both are optional: backups are stored in the root
+  of the bucket on `fly.storage.tigris.dev` by default, like before. Databases that share a bucket must each have their
+  own `:path`, as they overwrite each other's backups otherwise.
+- Telemetry events for when the Litestream process starts (`[:litestream, :process, :start]`) and exits
+  (`[:litestream, :process, :exit]`), for calls to start or stop it that have no effect
+  (`[:litestream, :process, :noop]`) and for every line that Litestream logs (`[:litestream, :output]`). See
+  `Litestream.Telemetry`. This adds `:telemetry` as a dependency.
+- `Litestream.DefaultLogger` logs these events.
+- The README explains how to deploy in containers that don't set `SHELL` or that have an older glibc than erlexec's
+  prebuilt binary needs, and how to keep the downloaded Litestream binary out of Git and Docker images.
+
+### Changed
+
+- This library doesn't log anything itself anymore. All of its log messages are now based on telemetry events and come
+  from `Litestream.DefaultLogger`, which you have to attach.
+- When the Litestream process exits by itself, that is now logged as an error instead of as info, as the database is no
+  longer replicated from then on.
+- There is one log message when the Litestream process exits, instead of two.
+
 ## [0.6.0] - 2026-12-21
 
 ### Upgrading from 0.5.x

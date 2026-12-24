@@ -51,7 +51,7 @@ defmodule Litestream.TestHelpers do
   Returns `{exit_status, output}`.
   """
   def run_litestream(command, timeout \\ 30_000) do
-    case Exec.run(litestream_bin(), command, timeout) do
+    case Exec.run(litestream_bin(), command, timeout, %{}) do
       {:ok, output} -> {0, output}
       {:error, {:exit_status, status, output}} -> {status, output}
       {:error, reason} -> flunk("Could not run Litestream: #{inspect(reason)}")

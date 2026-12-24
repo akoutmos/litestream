@@ -5,9 +5,8 @@ defmodule Litestream.Exec do
   # through a shell), with a cleared environment, and the configuration is written to
   # its STDIN.
 
-  require Logger
-
   alias Litestream.Config
+  alias Litestream.Telemetry
 
   @type run_error ::
           :timeout
@@ -51,15 +50,16 @@ defmodule Litestream.Exec do
   end
 
   @doc """
-  Runs the command to completion and returns its combined output. Every line of output is
-  logged as well. The process is killed if it doesn't exit within `timeout` milliseconds.
+  Runs the command to completion and returns its combined output. A telemetry event with the
+  given metadata is emitted for every line of output as well. The process is killed if it
+  doesn't exit within `timeout` milliseconds.
   """
-  @spec run(Path.t(), Config.command(), timeout()) :: {:ok, String.t()} | {:error, run_error()}
-  def run(bin_path, command, timeout) do
+  @spec run(Path.t(), Config.command(), timeout(), map()) :: {:ok, String.t()} | {:error, run_error()}
+  def run(bin_path, command, timeout, metadata) do
     case :exec.run(argv(bin_path, command), options(command)) do
       {:ok, _pid, os_pid} ->
         :ok = send_config(os_pid, command)
-        await_exit(os_pid, [], deadline(timeout))
+        await_exit(os_pid, [], deadline(timeout), Map.put(metadata, :os_pid, os_pid))
 
       {:error, reason} ->
         {:error, {:start_failed, reason}}
@@ -67,20 +67,26 @@ defmodule Litestream.Exec do
   end
 
   @doc """
-  Logs every line of output, at the level that Litestream gave it.
+  Turns the exit reason that erlexec reports for a process into its exit code or the signal
+  that killed it.
   """
-  @spec log_output(:stdout | :stderr, binary()) :: :ok
-  def log_output(stream, output) do
-    output
-    |> String.split("\n", trim: true)
-    |> Enum.each(fn line -> Logger.log(log_level(line, stream), line) end)
+  @spec exit_status(term()) :: Litestream.exit_status()
+  def exit_status(:normal), do: 0
+
+  def exit_status({:exit_status, status}) do
+    case :exec.status(status) do
+      {:status, code} -> code
+      {:signal, signal, _core_dumped} -> {:signal, signal}
+    end
   end
 
-  defp await_exit(os_pid, output, deadline) do
+  def exit_status(reason), do: {:down, reason}
+
+  defp await_exit(os_pid, output, deadline, metadata) do
     receive do
       {stream, ^os_pid, data} when stream in [:stdout, :stderr] ->
-        log_output(stream, data)
-        await_exit(os_pid, [output, data], deadline)
+        :ok = Telemetry.output(metadata, stream, data)
+        await_exit(os_pid, [output, data], deadline, metadata)
 
       {:DOWN, ^os_pid, :process, _pid, reason} ->
         case exit_status(reason) do
@@ -111,28 +117,4 @@ defmodule Litestream.Exec do
 
   defp remaining(:infinity), do: :infinity
   defp remaining(deadline), do: max(deadline - System.monotonic_time(:millisecond), 0)
-
-  defp exit_status(:normal), do: 0
-
-  defp exit_status({:exit_status, status}) do
-    case :exec.status(status) do
-      {:status, code} -> code
-      {:signal, signal, _core_dumped} -> {:signal, signal}
-    end
-  end
-
-  defp exit_status(reason), do: {:down, reason}
-
-  # Litestream writes all of its logs (errors included) to stdout, so the level of each
-  # line is taken from the line itself. Otherwise errors would be logged as info.
-  defp log_level(line, stream) do
-    cond do
-      line =~ "level=ERROR" or String.starts_with?(line, "Error:") -> :error
-      line =~ "level=WARN" -> :warning
-      line =~ "level=DEBUG" -> :debug
-      line =~ "level=INFO" -> :info
-      stream == :stderr -> :warning
-      true -> :info
-    end
-  end
 end

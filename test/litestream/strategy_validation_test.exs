@@ -96,7 +96,15 @@ defmodule Litestream.StrategyValidationTest do
          path: "db",
          project_ref: "ref"
        }},
-      {"s3", %Strategy.Tigris{access_key_id: "id", secret_access_key: @nasty, bucket: "b"}}
+      {"s3", %Strategy.Tigris{access_key_id: "id", secret_access_key: @nasty, bucket: "b"}},
+      {"s3",
+       %Strategy.Tigris{
+         access_key_id: "id",
+         secret_access_key: @nasty,
+         bucket: "b",
+         path: "db",
+         endpoint: "https://t3.storage.dev"
+       }}
     ]
   end
 
