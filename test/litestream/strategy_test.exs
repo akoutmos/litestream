@@ -87,9 +87,22 @@ defmodule Litestream.StrategyTest do
     assert %{
              "type" => "s3",
              "bucket" => "my-bucket",
+             "path" => nil,
              "endpoint" => "fly.storage.tigris.dev",
              "region" => "auto"
            } = settings(strategy)
+  end
+
+  test "Tigris accepts a path and another endpoint" do
+    strategy = %Strategy.Tigris{
+      access_key_id: "id",
+      secret_access_key: "secret",
+      bucket: "my-bucket",
+      path: "/my_app/db",
+      endpoint: "t3.storage.dev"
+    }
+
+    assert %{"path" => "my_app/db", "endpoint" => "t3.storage.dev", "region" => "auto"} = settings(strategy)
   end
 
   test "SFTP passes the password in the configuration rather than in a URL" do

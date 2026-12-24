@@ -4,4 +4,7 @@ s3_configured? = System.get_env("LITESTREAM_TEST_S3_ENDPOINT", "") != ""
 
 Litestream.TestHelpers.ensure_litestream_bin!()
 
+# So that the output of Litestream is shown for tests that fail
+:ok = Litestream.DefaultLogger.attach()
+
 ExUnit.start(capture_log: true, exclude: if(s3_configured?, do: [], else: [:s3]))

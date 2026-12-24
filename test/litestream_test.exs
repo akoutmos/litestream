@@ -91,6 +91,44 @@ defmodule LitestreamTest do
     assert log =~ "database path is a directory"
   end
 
+  test "logs an error when the Litestream process is killed, and can be started again", ctx do
+    strategy = %LocalFile{backup_path: Path.join(ctx.dir, "backup")}
+    pid = start_litestream!(ctx.database, strategy, ctx.name)
+    assert_replicated(strategy, ctx.database, ctx.tmp_dir, ["one", "two"])
+
+    log =
+      capture_log([level: :error], fn ->
+        :ok = :exec.kill(:sys.get_state(pid).os_pid, 9)
+        assert eventually(fn -> :sys.get_state(pid).os_pid == nil end)
+      end)
+
+    assert log =~ "Litestream exited unexpectedly (killed by signal sigkill)"
+    assert log =~ ctx.database
+    assert Litestream.status(ctx.name) == :down
+
+    insert_rows!(ctx.database, ["written while down"])
+    assert :ok = Litestream.start_litestream(ctx.name)
+    assert_replicated(strategy, ctx.database, ctx.tmp_dir, ["one", "two", "written while down"])
+  end
+
+  test "doesn't log an error when Litestream is stopped on purpose", ctx do
+    strategy = %LocalFile{backup_path: Path.join(ctx.dir, "backup")}
+    pid = start_litestream!(ctx.database, strategy, ctx.name)
+    assert_replicated(strategy, ctx.database, ctx.tmp_dir, ["one", "two"])
+    ref = Process.monitor(:sys.get_state(pid).port_pid)
+
+    log =
+      capture_log(fn ->
+        assert :ok = Litestream.stop_litestream(ctx.name)
+        assert_receive {:DOWN, ^ref, :process, _port_pid, _reason}, 10_000
+        # Answered after the GenServer has handled the exit of the Litestream process
+        assert Litestream.status(ctx.name) == :down
+      end)
+
+    assert log =~ "Litestream was stopped (exit code 0)"
+    refute log =~ "exited unexpectedly"
+  end
+
   test "rejects a strategy that doesn't implement the Replicator protocol", ctx do
     assert_raise ArgumentError, ~r/Litestream.Replicator/, fn ->
       Litestream.start_link(repo: define_repo!(ctx.database), strategy: %{backup_path: "/tmp"})

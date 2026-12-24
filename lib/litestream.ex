@@ -7,18 +7,20 @@ defmodule Litestream do
   The Litestream configuration is generated from the backup strategy and handed to the
   Litestream binary over STDIN, so credentials are never written to disk or passed as
   command line arguments.
+
+  Nothing is logged unless you attach `Litestream.DefaultLogger`. See `Litestream.Telemetry` for
+  the events that you can use to react to what Litestream does.
   """
 
   use GenServer,
     restart: :transient,
     shutdown: 15_000
 
-  require Logger
-
   alias Litestream.Config
   alias Litestream.Downloader
   alias Litestream.Exec
   alias Litestream.Replicator
+  alias Litestream.Telemetry
 
   @call_timeout 10_000
 
@@ -71,19 +73,26 @@ defmodule Litestream do
   """
   @spec start_link(keyword()) :: GenServer.on_start()
   def start_link(opts) do
+    name = Keyword.get(opts, :name, __MODULE__)
+
     state = %{
+      name: name,
       repo: Keyword.fetch!(opts, :repo),
       strategy: fetch_strategy!(opts),
       bin_path: Keyword.get(opts, :bin_path, :download),
       version: Keyword.get(opts, :version, Downloader.default_version())
     }
 
-    GenServer.start_link(__MODULE__, state, name: Keyword.get(opts, :name, __MODULE__))
+    GenServer.start_link(__MODULE__, state, name: name)
   end
 
   @doc """
   This function will return the status of the Litestream port with either a `:down` or
   `:running` atom.
+
+  The GenServer keeps running when the Litestream process exits by itself, and the database is
+  not replicated until `start_litestream/1` is called. See `Litestream.Telemetry` for the event
+  that is emitted when that happens.
   """
   @spec status(GenServer.server()) :: :running | :down
   def status(name \\ __MODULE__) do
@@ -135,6 +144,7 @@ defmodule Litestream do
 
   ```elixir
   def start(_type, _args) do
+    Litestream.DefaultLogger.attach()
     litestream_opts = Application.get_env(:my_app, Litestream)
 
     :ok = Litestream.restore(litestream_opts ++ [if_db_not_exists: true, if_replica_exists: true])
@@ -159,6 +169,7 @@ defmodule Litestream do
     repo_config = Keyword.fetch!(opts, :repo).config()
     database = Path.expand(Keyword.fetch!(repo_config, :database))
     command = Config.command(strategy, database, "restore", restore_args(opts, database))
+    metadata = %{command: :restore, name: nil, repo: opts[:repo], database: database}
 
     with {:ok, bin_path} <-
            resolve_bin_path(
@@ -166,7 +177,7 @@ defmodule Litestream do
              Keyword.fetch!(repo_config, :otp_app),
              Keyword.get(opts, :version, Downloader.default_version())
            ),
-         {:ok, _output} <- Exec.run(bin_path, command, opts[:timeout]) do
+         {:ok, _output} <- Exec.run(bin_path, command, opts[:timeout], metadata) do
       :ok
     end
   end
@@ -189,6 +200,7 @@ defmodule Litestream do
       state
       |> Map.put(:otp_app, otp_app)
       |> Map.put(:database, database_file)
+      |> Map.put(:processes, %{})
       |> clear_pids()
 
     if state.bin_path == :download do
@@ -224,6 +236,7 @@ defmodule Litestream do
           state
           |> Map.put(:port_pid, port_pid)
           |> Map.put(:os_pid, os_pid)
+          |> process_started(port_pid, os_pid)
 
         {:noreply, updated_state}
 
@@ -243,12 +256,10 @@ defmodule Litestream do
 
   def handle_call(:start_litestream, _from, %{os_pid: os_pid} = state) do
     if running?(os_pid) do
-      Logger.info("Litestream is already running")
+      :ok = Telemetry.process_noop(process_metadata(state, os_pid), :start)
 
       {:reply, :ok, state}
     else
-      Logger.info("Starting Litestream")
-
       {:reply, :ok, state, {:continue, :start_litestream}}
     end
   end
@@ -257,9 +268,9 @@ defmodule Litestream do
     if running?(os_pid) do
       :ok = :exec.kill(port_pid, :sigterm)
 
-      {:reply, :ok, clear_pids(state)}
+      {:reply, :ok, state |> put_in([:processes, port_pid, :exit_reason], :stopped) |> clear_pids()}
     else
-      Logger.info("Litestream is not running")
+      :ok = Telemetry.process_noop(process_metadata(state, nil), :stop)
 
       {:reply, :ok, state}
     end
@@ -267,36 +278,33 @@ defmodule Litestream do
 
   @impl true
   def handle_info({:EXIT, port_pid, reason}, %{port_pid: port_pid} = state) do
-    Logger.info("Litestream has exited with reason: #{inspect(reason)}")
-
-    {:noreply, clear_pids(state)}
+    {:noreply, state |> process_exited(port_pid, reason) |> clear_pids()}
   end
 
   # An exit from a Litestream process that was already stopped (and possibly replaced by
   # a new one via start_litestream/1) must not clear the pids of the current process.
-  def handle_info({:EXIT, _old_port_pid, reason}, state) do
-    Logger.info("A previous Litestream process has exited with reason: #{inspect(reason)}")
+  def handle_info({:EXIT, old_port_pid, reason}, state) do
+    {:noreply, process_exited(state, old_port_pid, reason)}
+  end
 
+  # The :EXIT message already covers this
+  def handle_info({:DOWN, _os_pid, _process, _pid, _reason}, state) do
     {:noreply, state}
   end
 
-  def handle_info({:DOWN, _os_pid, _process, _pid, reason}, state) do
-    Logger.info("Litestream has shutdown with reason: #{inspect(reason)}")
-
-    {:noreply, state}
-  end
-
-  def handle_info({stream, _os_pid, output}, state) when stream in [:stdout, :stderr] do
-    Exec.log_output(stream, output)
+  def handle_info({stream, os_pid, output}, state) when stream in [:stdout, :stderr] do
+    :ok = state |> process_metadata(os_pid) |> Map.put(:command, :replicate) |> Telemetry.output(stream, output)
 
     {:noreply, state}
   end
 
   @impl true
-  def terminate(reason, _state) do
-    Logger.info("Litestream is terminating with reason #{inspect(reason)}")
-
-    :ok
+  def terminate(_reason, state) do
+    # Litestream is linked to this process, so it is stopped right after this. Nothing waits
+    # for that, so its exit status is not known.
+    Enum.each(state.processes, fn {_port_pid, process} ->
+      Telemetry.process_exit(process.metadata, process.started_at, :shutdown, nil)
+    end)
   end
 
   # +------------------------------------------------------------------+
@@ -376,6 +384,31 @@ defmodule Litestream do
 
   defp integrity_check(other) do
     raise ArgumentError, "expected :integrity_check to be :none, :quick or :full, got: #{inspect(other)}"
+  end
+
+  # Keeps track of every Litestream process until it has exited. There can be more than one, as
+  # a stopped process may still be shutting down when the next one is started.
+  defp process_started(state, port_pid, os_pid) do
+    metadata = process_metadata(state, os_pid)
+    process = %{metadata: metadata, started_at: System.monotonic_time(), exit_reason: :unexpected}
+    :ok = Telemetry.process_start(metadata)
+
+    put_in(state, [:processes, port_pid], process)
+  end
+
+  defp process_exited(state, port_pid, reason) do
+    {process, processes} = Map.pop(state.processes, port_pid)
+
+    if process do
+      :ok =
+        Telemetry.process_exit(process.metadata, process.started_at, process.exit_reason, Exec.exit_status(reason))
+    end
+
+    %{state | processes: processes}
+  end
+
+  defp process_metadata(state, os_pid) do
+    state |> Map.take([:name, :repo, :database]) |> Map.put(:os_pid, os_pid)
   end
 
   defp running?(nil), do: false

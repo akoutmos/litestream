@@ -2,20 +2,30 @@ defmodule Litestream.Strategy.Tigris do
   @moduledoc """
   Use this strategy for backing up your SQLite DB file to
   Fly's Tigris Object storage.
+
+  The backups are stored in the root of the bucket, unless you set `:path`. Databases that
+  share a bucket must each have their own `:path`, as they overwrite each other's backups
+  otherwise.
+
+  `:endpoint` defaults to `fly.storage.tigris.dev`. Set it to `t3.storage.dev` to use the
+  endpoint that isn't specific to Fly.io.
   """
 
   alias __MODULE__
+  alias Litestream.Config
   alias Litestream.Replicator
 
   @type t :: %Tigris{
           access_key_id: String.t(),
           secret_access_key: String.t(),
-          bucket: String.t()
+          bucket: String.t(),
+          path: String.t() | nil,
+          endpoint: String.t()
         }
 
-  @keys [:access_key_id, :secret_access_key, :bucket]
-  @enforce_keys @keys
-  defstruct @keys
+  @required_keys [:access_key_id, :secret_access_key, :bucket]
+  @enforce_keys @required_keys
+  defstruct @required_keys ++ [path: nil, endpoint: "fly.storage.tigris.dev"]
 
   defimpl Replicator do
     def config(%Tigris{} = strategy) do
@@ -23,7 +33,8 @@ defmodule Litestream.Strategy.Tigris do
        [
          {"type", "s3"},
          {"bucket", strategy.bucket},
-         {"endpoint", "fly.storage.tigris.dev"},
+         {"path", Config.url_path(strategy.path)},
+         {"endpoint", strategy.endpoint},
          {"region", "auto"},
          {"access-key-id", strategy.access_key_id},
          {"secret-access-key", strategy.secret_access_key}
